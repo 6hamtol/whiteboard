@@ -249,7 +249,7 @@ final class CanvasView: NSView {
               let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelWidth, pixelsHigh: pixelHeight,
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
-        rep.size = bounds.size // point size — drawing into this context stays in point coordinates
+        rep.size = bounds.size // point size — must be set before a context is created from this rep (see ColorWheelView.WheelCanvas.renderWheel)
         let image = NSImage(size: bounds.size)
         image.addRepresentation(rep)
         return image

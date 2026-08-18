@@ -112,9 +112,11 @@ enum ChalkRenderer {
         let image = NSImage(size: NSSize(width: size, height: size))
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelSize, pixelsHigh: pixelSize,
                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
-        rep.size = NSSize(width: size, height: size) // point size — geometry below stays in points
+                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+        // rep.size must be set before the context is created — see the same
+        // fix and full explanation in ColorWheelView.WheelCanvas.renderWheel.
+        rep.size = NSSize(width: size, height: size)
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
         image.addRepresentation(rep)
 
         let center = CGPoint(x: size / 2, y: size / 2)

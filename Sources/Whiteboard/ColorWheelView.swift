@@ -154,9 +154,13 @@ private final class WheelCanvas: NSView {
         let image = NSImage(size: size)
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelWidth, pixelsHigh: pixelHeight,
                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
-        rep.size = size // point size — geometry below stays in points
+                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return image }
+        // `rep.size` must be set *before* the context is created — NSGraphicsContext
+        // bakes its coordinate transform from rep.size at construction time. Setting
+        // it after left the context at 1 unit = 1 pixel, so the point-coordinate
+        // drawing below only filled the bitmap's bottom-left quarter on Retina.
+        rep.size = size
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return image }
         image.addRepresentation(rep)
 
         NSGraphicsContext.saveGraphicsState()
