@@ -39,6 +39,9 @@ final class BoardWindow: NSWindow, CanvasViewDelegate {
         // the bug returns; 0.01 (~2.6/255) survives as 3.
         backgroundColor = NSColor.black.withAlphaComponent(0.01)
         hasShadow = false
+        // Needed for `CanvasView.mouseMoved` — AppKit doesn't deliver mouse-
+        // move events to any view unless the window opts in.
+        acceptsMouseMovedEvents = true
         // CGShieldingWindowLevel() sits above fullscreen presentations (Keynote,
         // Zoom screen share); +1 keeps us just above that shield.
         level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
@@ -87,6 +90,9 @@ final class BoardWindow: NSWindow, CanvasViewDelegate {
         toolbarView.onUndo = { [weak self] in self?.canvasView.undoLast() }
         toolbarView.onToggleEraser = { [weak self] in self?.canvasView.toggleEraserTool() }
         toolbarView.onToggleBrush = { [weak self] in self?.canvasView.toggleBrush() }
+        toolbarView.onToggleText = { [weak self] in self?.canvasView.toggleTextTool() }
+        toolbarView.onTextSizeChange = { [weak self] size in self?.canvasView.setTextSize(size) }
+        toolbarView.onEraserSizeChange = { [weak self] size in self?.canvasView.setEraserWidth(size) }
         toolbarView.onClear = { [weak self] in self?.canvasView.clearAll() }
         toolbarView.onScreenshot = { [weak self] in self?.canvasDidRequestScreenshot() }
         toolbarView.onToggleMode = { [weak self] in self?.canvasDidRequestModeToggle() }
@@ -100,9 +106,26 @@ final class BoardWindow: NSWindow, CanvasViewDelegate {
         toolbarView.reflect(
             color: canvasView.strokeColor,
             width: canvasView.strokeWidth,
-            isErasing: canvasView.currentTool == .eraser,
-            brush: canvasView.currentBrush
+            tool: canvasView.currentTool,
+            brush: canvasView.currentBrush,
+            textSize: canvasView.textSize,
+            eraserWidth: canvasView.eraserWidth
         )
+    }
+
+    /// ⌘S is otherwise dead while the text field owns first responder:
+    /// `CanvasView.keyDown` (where ⌘S used to be handled) never fires for a
+    /// first responder other than `canvasView` itself, and the app's main
+    /// menu (see `main.swift`) only carries standard editing items, not a
+    /// screenshot one. `performKeyEquivalent` runs at the window level
+    /// regardless of who's first responder, so it's the one place that
+    /// reaches ⌘S in every text-tool state.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "s" {
+            canvasDidRequestScreenshot()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     static func screenUnderMouse() -> NSScreen? {
@@ -207,10 +230,20 @@ final class BoardWindow: NSWindow, CanvasViewDelegate {
     }
 
     func canvasDidRequestModeToggle() {
+        // Reached both from Tab (only while canvasView is first responder,
+        // i.e. never mid-edit) and from the toolbar's mode button (which can
+        // land here from any text-tool state) — commit/lock so a pending
+        // label isn't silently lost across the mode switch.
+        canvasView.finishTextInteraction()
         switchMode(to: mode == .board ? .overlay : .board)
     }
 
     func canvasDidRequestScreenshot() {
+        // Commit any in-progress typing and lock any pending label so the
+        // capture reflects real, permanent ink — not a live caret or a
+        // dashed "still movable" outline that wouldn't mean anything in a
+        // saved PNG.
+        canvasView.finishTextInteraction()
         canvasView.hideChromeForCapture()
         toolbarView.closeAllPopups()
         toolbarView.isHidden = true

@@ -66,6 +66,44 @@ public enum ChalkBrush {
         Int(firstPoint.x * 131 + firstPoint.y * 17)
     }
 
+    /// A stable seed for a text item, derived from its *content* rather than
+    /// its anchor point — a text anchor moves during the one-drag reposition
+    /// gesture, and re-seeding from a moving point would reshuffle grain on
+    /// every `mouseDragged`, the exact shimmer `seed(for:)` above is designed
+    /// to avoid for ink.
+    public static func seed(for text: String) -> Int {
+        var hash = 0
+        for scalar in text.unicodeScalars {
+            hash = hash &* 31 &+ Int(scalar.value)
+        }
+        return hash
+    }
+
+    /// Deterministic per-speck placement for filling a glyph's interior with
+    /// chalk grain: same `(seed, index, size)` always yields the same speck,
+    /// so replaying a text item (e.g. after an unrelated undo triggers
+    /// `CanvasView.rebuildCache()`) never shimmers.
+    public static func speck(seed: Int, index: Int, in size: CGSize) -> (point: CGPoint, radius: CGFloat, alpha: CGFloat) {
+        let hx = hash(seed: seed, index: index, salt: 11)
+        let hy = hash(seed: seed, index: index, salt: 12)
+        let hr = hash(seed: seed, index: index, salt: 13)
+        let ha = hash(seed: seed, index: index, salt: 14)
+        let point = CGPoint(x: hx * size.width, y: hy * size.height)
+        let radius = 0.6 + hr * 1.2
+        let alpha = 0.5 + ha * 0.5
+        return (point, radius, alpha)
+    }
+
+    /// How many specks to scatter across a glyph fill of the given font size
+    /// and area. Ramps from none (mush territory) to full density, so small
+    /// labels stay legible and large ones read as chalky.
+    public static func speckCount(fontSize: CGFloat, area: CGFloat) -> Int {
+        guard fontSize >= 14 else { return 0 }
+        let ramp = min(max((fontSize - 14) / (28 - 14), 0), 1)
+        let density: CGFloat = 0.06 // specks per point² at full ramp
+        return Int(area * density * ramp)
+    }
+
     /// Deterministic per-dab jitter: same `(seed, index)` always yields the
     /// same offset/scale/alpha, so undoing a *different* stroke and forcing
     /// a redraw never reshuffles this one.

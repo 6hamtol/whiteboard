@@ -204,6 +204,9 @@ final class ToolbarView: NSView {
     var onUndo: (() -> Void)?
     var onToggleEraser: (() -> Void)?
     var onToggleBrush: (() -> Void)?
+    var onToggleText: (() -> Void)?
+    var onTextSizeChange: ((CGFloat) -> Void)?
+    var onEraserSizeChange: ((CGFloat) -> Void)?
     var onClear: (() -> Void)?
     var onScreenshot: (() -> Void)?
     var onToggleMode: (() -> Void)?
@@ -213,16 +216,25 @@ final class ToolbarView: NSView {
     private let colorButton = ColorButton()
     private let widthButton: ActionButton
     private let brushButton = ActionButton(glyph: "분필", toolTip: "분필/펜 전환 (B)", handler: {})
+    private let textButton = ActionButton(glyph: "글자", toolTip: "글자 입력 (T)", handler: {})
+    private let textSizeButton: ActionButton
     private let eraserButton = ActionButton(symbol: "eraser", toolTip: "지우개 (드래그로 부분 지우기)", handler: {})
+    private let eraserSizeButton: ActionButton
     private let colorWheelPopup = ColorWheelPopup(frame: NSRect(x: 0, y: 0, width: 224, height: 268))
     private let widthPopup = GlassPanel(material: .hudWindow)
     private let widthSlider = ClickableSlider(value: 4, minValue: 1, maxValue: 40, target: nil, action: nil)
+    private let textSizePopup = GlassPanel(material: .hudWindow)
+    private let textSizeSlider = ClickableSlider(value: 32, minValue: 12, maxValue: 96, target: nil, action: nil)
+    private let eraserSizePopup = GlassPanel(material: .hudWindow)
+    private let eraserSizeSlider = ClickableSlider(value: 40, minValue: 8, maxValue: 120, target: nil, action: nil)
 
     /// The popups are homed here instead of `self` — see `installPopups(into:)`.
     private weak var popupHost: NSView?
 
     override init(frame frameRect: NSRect) {
         widthButton = ActionButton(glyph: "● 4", toolTip: "굵기 조절", handler: {})
+        textSizeButton = ActionButton(glyph: "T 32", toolTip: "글자 크기", handler: {})
+        eraserSizeButton = ActionButton(glyph: "◯ 40", toolTip: "지우개 크기", handler: {})
         super.init(frame: frameRect)
 
         addSubview(glass)
@@ -245,8 +257,17 @@ final class ToolbarView: NSView {
         brushButton.target = self
         brushButton.action = #selector(toggleBrush)
 
+        textButton.target = self
+        textButton.action = #selector(toggleText)
+
+        textSizeButton.target = self
+        textSizeButton.action = #selector(toggleTextSizePopup)
+
         eraserButton.target = self
         eraserButton.action = #selector(toggleEraser)
+
+        eraserSizeButton.target = self
+        eraserSizeButton.action = #selector(toggleEraserSizePopup)
 
         let undoButton = ActionButton(symbol: "arrow.uturn.backward", toolTip: "되돌리기 (⌘Z)") { [weak self] in self?.onUndo?() }
         let clearButton = ActionButton(symbol: "trash", toolTip: "전체 지우기 (E)") { [weak self] in self?.onClear?() }
@@ -258,7 +279,8 @@ final class ToolbarView: NSView {
             colorButton, separator(),
             widthButton, separator(),
             brushButton, separator(),
-            undoButton, eraserButton, clearButton, separator(),
+            textButton, textSizeButton, separator(),
+            undoButton, eraserButton, eraserSizeButton, clearButton, separator(),
             screenshotButton, separator(),
             toggleButton, closeButton,
         ])
@@ -306,6 +328,22 @@ final class ToolbarView: NSView {
         widthSlider.target = self
         widthSlider.action = #selector(widthSliderChanged)
         widthPopup.addSubview(widthSlider)
+
+        textSizePopup.isHidden = true
+        textSizePopup.frame.size = NSSize(width: 180, height: 56)
+        textSizePopup.applyCornerRadius(12)
+        textSizeSlider.frame = NSRect(x: 14, y: 16, width: textSizePopup.bounds.width - 28, height: 20)
+        textSizeSlider.target = self
+        textSizeSlider.action = #selector(textSizeSliderChanged)
+        textSizePopup.addSubview(textSizeSlider)
+
+        eraserSizePopup.isHidden = true
+        eraserSizePopup.frame.size = NSSize(width: 180, height: 56)
+        eraserSizePopup.applyCornerRadius(12)
+        eraserSizeSlider.frame = NSRect(x: 14, y: 16, width: eraserSizePopup.bounds.width - 28, height: 20)
+        eraserSizeSlider.target = self
+        eraserSizeSlider.action = #selector(eraserSizeSliderChanged)
+        eraserSizePopup.addSubview(eraserSizeSlider)
     }
 
     /// Popups must live in a view whose OWN bounds cover the area they're
@@ -318,6 +356,8 @@ final class ToolbarView: NSView {
         popupHost = hostView
         hostView.addSubview(colorWheelPopup)
         hostView.addSubview(widthPopup)
+        hostView.addSubview(textSizePopup)
+        hostView.addSubview(eraserSizePopup)
         positionPopups()
     }
 
@@ -328,12 +368,20 @@ final class ToolbarView: NSView {
 
         let widthCenter = convert(NSPoint(x: widthButton.frame.midX, y: 0), to: host)
         widthPopup.frame.origin = CGPoint(x: widthCenter.x - widthPopup.frame.width / 2, y: frame.maxY + 10)
+
+        let textSizeCenter = convert(NSPoint(x: textSizeButton.frame.midX, y: 0), to: host)
+        textSizePopup.frame.origin = CGPoint(x: textSizeCenter.x - textSizePopup.frame.width / 2, y: frame.maxY + 10)
+
+        let eraserSizeCenter = convert(NSPoint(x: eraserSizeButton.frame.midX, y: 0), to: host)
+        eraserSizePopup.frame.origin = CGPoint(x: eraserSizeCenter.x - eraserSizePopup.frame.width / 2, y: frame.maxY + 10)
     }
 
     // MARK: - Actions
 
     @objc private func toggleColorWheel() {
         widthPopup.isHidden = true
+        textSizePopup.isHidden = true
+        eraserSizePopup.isHidden = true
         positionPopups()
         if colorWheelPopup.isHidden {
             reveal(colorWheelPopup)
@@ -344,11 +392,37 @@ final class ToolbarView: NSView {
 
     @objc private func toggleWidthPopup() {
         colorWheelPopup.isHidden = true
+        textSizePopup.isHidden = true
+        eraserSizePopup.isHidden = true
         positionPopups()
         if widthPopup.isHidden {
             reveal(widthPopup)
         } else {
             widthPopup.isHidden = true
+        }
+    }
+
+    @objc private func toggleTextSizePopup() {
+        colorWheelPopup.isHidden = true
+        widthPopup.isHidden = true
+        eraserSizePopup.isHidden = true
+        positionPopups()
+        if textSizePopup.isHidden {
+            reveal(textSizePopup)
+        } else {
+            textSizePopup.isHidden = true
+        }
+    }
+
+    @objc private func toggleEraserSizePopup() {
+        colorWheelPopup.isHidden = true
+        widthPopup.isHidden = true
+        textSizePopup.isHidden = true
+        positionPopups()
+        if eraserSizePopup.isHidden {
+            reveal(eraserSizePopup)
+        } else {
+            eraserSizePopup.isHidden = true
         }
     }
 
@@ -377,18 +451,35 @@ final class ToolbarView: NSView {
         onToggleBrush?()
     }
 
+    @objc private func toggleText() {
+        onToggleText?()
+    }
+
     @objc private func widthSliderChanged() {
         onWidthChange?(CGFloat(widthSlider.doubleValue))
     }
 
+    @objc private func textSizeSliderChanged() {
+        onTextSizeChange?(CGFloat(textSizeSlider.doubleValue))
+    }
+
+    @objc private func eraserSizeSliderChanged() {
+        onEraserSizeChange?(CGFloat(eraserSizeSlider.doubleValue))
+    }
+
     /// Called by the owner when tool state changes from the keyboard, so the
     /// toolbar's highlight stays truthful regardless of which input drove it.
-    func reflect(color: NSColor, width: CGFloat, isErasing: Bool, brush: Brush) {
+    func reflect(color: NSColor, width: CGFloat, tool: DrawingTool, brush: Brush, textSize: CGFloat, eraserWidth: CGFloat) {
         colorButton.setDisplayedColor(color)
         widthButton.title = "● \(Int(width))"
         widthSlider.doubleValue = Double(width)
-        eraserButton.isActive = isErasing
+        eraserButton.isActive = tool == .eraser
+        textButton.isActive = tool == .text
         brushButton.title = brush == .chalk ? "분필" : "펜"
+        textSizeButton.title = "T \(Int(textSize))"
+        textSizeSlider.doubleValue = Double(textSize)
+        eraserSizeButton.title = "◯ \(Int(eraserWidth))"
+        eraserSizeSlider.doubleValue = Double(eraserWidth)
     }
 
     /// Hides any open popup — used before a screenshot so it never gets
@@ -396,5 +487,7 @@ final class ToolbarView: NSView {
     func closeAllPopups() {
         colorWheelPopup.isHidden = true
         widthPopup.isHidden = true
+        textSizePopup.isHidden = true
+        eraserSizePopup.isHidden = true
     }
 }

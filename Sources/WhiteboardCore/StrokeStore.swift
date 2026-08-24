@@ -18,13 +18,29 @@ public struct Stroke {
     public var width: CGFloat
     public var isEraser: Bool
     public var brush: Brush
+    /// Non-nil marks this a text item instead of ink: `points[0]` is the
+    /// text's baseline anchor (left edge, on the baseline) and `width` is
+    /// its font point size (not a stroke width). Lives in the same ordered
+    /// array as ink so eraser ordering, undo, clear, and cache replay need
+    /// no separate path — see `CanvasView.drawStroke`'s dispatch.
+    public var text: String?
 
-    public init(points: [CGPoint], color: (r: CGFloat, g: CGFloat, b: CGFloat), width: CGFloat, isEraser: Bool = false, brush: Brush = .chalk) {
+    public init(points: [CGPoint], color: (r: CGFloat, g: CGFloat, b: CGFloat), width: CGFloat, isEraser: Bool = false, brush: Brush = .chalk, text: String? = nil) {
         self.points = points
         self.color = color
         self.width = width
         self.isEraser = isEraser
         self.brush = brush
+        self.text = text
+    }
+
+    /// A one-point "stroke" carrying a text label: `anchor` is the baseline
+    /// left point. The sanctioned way to build a text item — keeps
+    /// `points.count == 1` and `isEraser == false` invariants in one place
+    /// instead of leaving every call site to get them right by hand.
+    public static func text(_ string: String, at anchor: CGPoint, size: CGFloat,
+                             color: (r: CGFloat, g: CGFloat, b: CGFloat), brush: Brush) -> Stroke {
+        Stroke(points: [anchor], color: color, width: size, isEraser: false, brush: brush, text: string)
     }
 }
 
@@ -57,6 +73,12 @@ public final class StrokeStore {
     }
 
     public func currentStroke() -> Stroke? { current }
+
+    /// Appends an already-built item straight to `strokes` — for text, which
+    /// has no drag to accumulate via `begin`/`extend`/`end`.
+    public func commit(_ stroke: Stroke) {
+        strokes.append(stroke)
+    }
 
     public func undo() {
         if !strokes.isEmpty {

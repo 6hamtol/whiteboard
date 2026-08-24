@@ -94,4 +94,64 @@ final class StrokeStoreTests: XCTestCase {
         XCTAssertNotNil(committed)
         XCTAssertNil(secondCall, "a no-op end() must not re-return the previous stroke")
     }
+
+    // MARK: - Text items
+
+    func testTextStrokeRoundTripsThroughCommit() {
+        let store = StrokeStore()
+        let stroke = Stroke.text("안녕", at: CGPoint(x: 5, y: 6), size: 28, color: red, brush: .chalk)
+        store.commit(stroke)
+
+        XCTAssertEqual(store.strokes.last?.text, "안녕")
+        XCTAssertEqual(store.strokes.last?.points.first, CGPoint(x: 5, y: 6))
+        XCTAssertEqual(store.strokes.last?.width, 28) // font size, carried in `width`
+    }
+
+    func testTextFactoryProducesSinglePointNonEraserStroke() {
+        let stroke = Stroke.text("hi", at: .zero, size: 20, color: red, brush: .pen)
+
+        XCTAssertEqual(stroke.points.count, 1)
+        XCTAssertEqual(stroke.isEraser, false)
+    }
+
+    func testInkStrokesHaveNilText() {
+        let store = StrokeStore()
+        store.begin(at: .zero, color: red, width: 3)
+        store.end()
+
+        XCTAssertNil(store.strokes.last?.text)
+    }
+
+    /// The load-bearing test: the eraser's `.clear` composite only erases
+    /// what was baked into the cache *before* it, so text and ink must keep
+    /// their relative commit order for partial-erase to stay correct.
+    func testCommitPreservesOrderWithInkStrokes() {
+        let store = StrokeStore()
+        store.begin(at: CGPoint(x: 0, y: 0), color: red, width: 2)
+        store.end()
+        store.commit(Stroke.text("label", at: CGPoint(x: 1, y: 1), size: 24, color: red, brush: .chalk))
+        store.begin(at: CGPoint(x: 2, y: 2), color: red, width: 2)
+        store.end()
+
+        XCTAssertEqual(store.strokes.count, 3)
+        XCTAssertNil(store.strokes[0].text)
+        XCTAssertEqual(store.strokes[1].text, "label")
+        XCTAssertNil(store.strokes[2].text)
+    }
+
+    func testUndoRemovesTextStroke() {
+        let store = StrokeStore()
+        store.commit(Stroke.text("bye", at: .zero, size: 24, color: red, brush: .chalk))
+        store.undo()
+
+        XCTAssertEqual(store.strokes.count, 0)
+    }
+
+    func testClearDropsTextStroke() {
+        let store = StrokeStore()
+        store.commit(Stroke.text("bye", at: .zero, size: 24, color: red, brush: .chalk))
+        store.clear()
+
+        XCTAssertEqual(store.strokes.count, 0)
+    }
 }
